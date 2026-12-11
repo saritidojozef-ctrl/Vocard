@@ -21,10 +21,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 """
 
+import asyncio
 import re
 import discord
 import voicelink
 
+from collections import defaultdict
 from io import StringIO
 from validators import url
 from discord import app_commands
@@ -38,6 +40,21 @@ from function import (
 from voicelink import MongoDBHandler, LangHandler, Config
 from voicelink.views import SearchView, QueueView, LinkView, LyricsView, HelpView
 from voicelink.utils import format_ms, format_to_ms, truncate_string, dispatch_message, send_localized_message
+
+def command_aliases(name: str, *defaults: str) -> list:
+    """Aliases from settings, with ``defaults`` kept even when settings omit them."""
+    aliases = list(get_aliases(name))
+    for alias in reversed(defaults):
+        if alias not in aliases:
+            aliases.insert(0, alias)
+    return aliases
+
+def _in_player_channel(ctx: commands.Context, player: voicelink.Player) -> bool:
+    author_voice = getattr(ctx.author, "voice", None)
+    return bool(author_voice and player.channel and author_voice.channel == player.channel)
+
+def _voice_channel_mention(player: voicelink.Player) -> str:
+    return player.channel.mention if player.channel else "a voice channel"
 
 async def nowplay(ctx: commands.Context, player: voicelink.Player):
     track = player.current
@@ -67,6 +84,7 @@ class Basic(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.description = "This category is available to anyone on this server. Voting is required in certain commands."
+        self._hijack_locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self.ctx_menu = app_commands.ContextMenu(
             name="play",
             callback=self._play
@@ -346,6 +364,57 @@ class Basic(commands.Cog):
                 await player.set_repeat(voicelink.LoopType.OFF)
                 
             await player.stop() if player.is_playing else await player.do_next()
+
+    @commands.hybrid_command(name="hijack", aliases=command_aliases("hijack", "hj"))
+    @app_commands.describe(query="Input a query or a searchable link.")
+    @app_commands.autocomplete(query=play_autocomplete)
+    @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)
+    async def hijack(self, ctx: commands.Context, *, query: str) -> None:
+        "Interrupt the current song and play this now. The interrupted song resumes afterwards."
+        player: voicelink.Player = ctx.guild.voice_client
+        if not player:
+            return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+        if not _in_player_channel(ctx, player):
+            return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, _voice_channel_mention(player), ephemeral=True)
+
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            await ctx.interaction.response.defer()
+
+        loaded = await player.get_tracks(query, requester=ctx.author)
+        if not loaded:
+            return await send_localized_message(ctx, "player.errors.noTrackFound")
+
+        is_playlist = isinstance(loaded, voicelink.Playlist)
+        new_tracks = list(loaded.tracks) if is_playlist else [loaded[0]]
+        if not new_tracks:
+            return await send_localized_message(ctx, "player.errors.noTrackFound")
+
+        async with self._hijack_locks[ctx.guild.id]:
+            player = ctx.guild.voice_client
+            if not player:
+                return await send_localized_message(ctx, "player.errors.noPlayer", ephemeral=True)
+
+            if not _in_player_channel(ctx, player):
+                return await send_localized_message(ctx, "voice.connection.notInChannel", ctx.author.mention, _voice_channel_mention(player), ephemeral=True)
+
+            queued, resume = await player.hijack(new_tracks, playlist=is_playlist)
+
+        texts = await LangHandler.get_lang(
+            ctx.guild.id,
+            "player.playback.hijackTrack",
+            "player.playback.hijackPlaylist",
+            "player.playback.hijackResume",
+        )
+        if is_playlist:
+            content = texts[1].format(loaded.name, len(queued))
+        else:
+            track = queued[0]
+            content = texts[0].format(track.title, track.uri, track.author, track.formatted_length)
+        if resume is not None:
+            content += texts[2].format(resume.title, resume.uri)
+
+        await dispatch_message(ctx, content)
 
     @commands.hybrid_command(name="pause", aliases=get_aliases("pause"))
     @commands.dynamic_cooldown(cooldown_check, commands.BucketType.guild)

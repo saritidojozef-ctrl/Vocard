@@ -53,7 +53,7 @@ from .enums import SearchType, LoopType, RequestMethod
 from .events import VoicelinkEvent, TrackEndEvent, TrackStartEvent, TrackExceptionEvent
 from .exceptions import VoicelinkException, FilterInvalidArgument, TrackInvalidPosition, FilterTagAlreadyInUse, DuplicateTrack
 from .placeholders import PlayerPlaceholder
-from .queue import Queue, QUEUE_TYPES
+from .queue import Queue, QUEUE_TYPES, HijackPlan
 from .mongodb import MongoDBHandler
 from .language import LangHandler
 from .views import InteractiveController
@@ -61,6 +61,24 @@ from .utils import format_ms, dispatch_message
 
 if TYPE_CHECKING:
     from .ipc import IPCClient
+
+def track_end_should_clear_current(
+    current: Optional[Track],
+    ended_id: Optional[str],
+    *,
+    suppressed: bool,
+) -> bool:
+    """Whether a non-replace track-end event should drop the current track.
+
+    Hijack sets ``suppressed`` while it has already claimed the next track.
+    A late end event for the interrupted song — including one that shares the
+    new track's encoded id — must not clear it, or ``do_next`` would skip the hijack.
+    """
+    if suppressed:
+        return False
+    if current is None or not ended_id:
+        return True
+    return current.track_id == ended_id
 
 async def connect_channel(ctx: Union[commands.Context, Interaction], channel: VoiceChannel = None):
     texts = await LangHandler.get_lang(ctx.guild.id, "voice.connection.noChannel", "voice.connection.noPermission")
@@ -129,6 +147,9 @@ class Player(VoiceProtocol):
 
         self._node = NodePool.get_node()
         self._current: Optional[Track] = None
+        # While a hijack is claiming the next track, an end event for the
+        # interrupted song must not clear `_current` or let do_next() skip ahead.
+        self._suppress_track_end: bool = False
         self._filters: Filters = Filters()
         self._paused: bool = False
         self._is_connected: bool = False
@@ -385,7 +406,20 @@ class Player(VoiceProtocol):
         event: VoicelinkEvent = getattr(events, event_type)(data, self)
 
         if isinstance(event, TrackEndEvent) and event.reason != "replaced":
-            self._current = None
+            ended = data.get("track")
+            if isinstance(ended, str):
+                ended_id = ended
+            elif isinstance(ended, dict):
+                ended_id = ended.get("encoded")
+            else:
+                ended_id = None
+
+            if track_end_should_clear_current(
+                self._current,
+                ended_id,
+                suppressed=self._suppress_track_end,
+            ):
+                self._current = None
         
         if isinstance(event, TrackExceptionEvent) and event.exception["message"] == "This content isn’t available.":
             if self._node.yt_ratelimit:
@@ -594,9 +628,15 @@ class Player(VoiceProtocol):
         *,
         start: int = 0,
         end: int = 0,
-        ignore_if_playing: bool = False
+        ignore_if_playing: bool = False,
+        paused: Optional[bool] = None,
     ) -> Track:
-        """Plays a track."""
+        """Plays a track.
+
+        ``paused`` is sent in the same player update when the caller needs the
+        new track to start audibly, for example a hijack that interrupts a
+        paused song. Leave it as None to keep the player's pause state.
+        """
         if not self._node:
             return track
 
@@ -604,6 +644,9 @@ class Player(VoiceProtocol):
             "encodedTrack": track.track_id,
             "position": str(start or 0)
         }
+
+        if paused is not None:
+            data["paused"] = paused
 
         if end or track.end_time:
             data["endTime"] = str(end or track.end_time)
@@ -613,6 +656,8 @@ class Player(VoiceProtocol):
             await self._node.yt_ratelimit.handle_request()
 
         self._current = track
+        if paused is not None:
+            self._paused = paused
 
         self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) playing {track.title} from uri {track.uri} with a length of {track.length}")
         return self._current
@@ -683,6 +728,127 @@ class Player(VoiceProtocol):
 
                 self._logger.debug(f"Player in {self.guild.name}({self.guild.id}) has been added {len(tracks)} tracks into the queue.")
                 return len(tracks) if is_list else position
+
+    async def hijack(self, tracks: List[Track], *, playlist: bool = False) -> Tuple[List[Track], Optional[Track]]:
+        """Play ``tracks`` immediately and resume whatever was interrupted.
+
+        The song that was playing is copied to the front of the remaining queue
+        and later starts again at the timestamp it was cut off at. Live streams
+        and non-seekable tracks restart. A playlist plays in its original order
+        before that resume. Stacked hijacks resume in reverse order: the newest
+        song, then the previous hijack, then the original song, then the rest
+        of the queue.
+
+        Returns the tracks that were actually queued and the resume copy, if
+        one was scheduled. Duplicate prevention still applies to the requested
+        tracks. ``playlist`` drops duplicate entries instead of failing the
+        whole request, matching :meth:`add_track`.
+        """
+        if not self._node or not self._node._available:
+            raise VoicelinkException(self.get_msg("player.errors.nodeReconnect"))
+
+        if not tracks:
+            raise VoicelinkException(self.get_msg("player.errors.noTrackFound"))
+
+        plan: HijackPlan = self.queue.stage_hijack(
+            self.current,
+            self.position if self.current else 0,
+            tracks,
+            skip_duplicates=playlist,
+        )
+
+        previous_current = self._current
+        previous_paused = self._paused
+        self._suppress_track_end = True
+        try:
+            try:
+                # Claim the new track before the first await. stage_hijack() has
+                # already pulled it off the queue, and a track-end event arriving
+                # during set_repeat() or play() would otherwise call do_next() and
+                # skip it. Track repeat was disabled locally for the same reason:
+                # queue.get() would have replayed the interrupted song.
+                self._current = plan.track
+                if previous_paused:
+                    self._paused = False
+
+                if plan.disabled_track_loop:
+                    await self.set_repeat(LoopType.OFF)
+
+                await self.play(
+                    plan.track,
+                    start=plan.track.position or 0,
+                    paused=False if previous_paused else None,
+                )
+            except Exception:
+                self._current = previous_current
+                self._paused = previous_paused
+                self._suppress_track_end = False
+                self.queue.rollback_hijack(
+                    plan.accepted,
+                    plan.resume,
+                    restore_track_loop=plan.disabled_track_loop,
+                )
+                if plan.disabled_track_loop:
+                    try:
+                        await self.set_repeat(LoopType.TRACK)
+                    except Exception:
+                        self._logger.error(
+                            f"Player in {self.guild.name}({self.guild.id}) could not restore track repeat after a failed hijack.",
+                            exc_info=True,
+                        )
+                raise
+
+            # The next player update has not arrived yet. Without this, a second
+            # hijack would resume the new song from the interrupted song's timestamp.
+            self._last_position = int(plan.track.position or 0)
+            self._last_update = time.time() * 1000
+
+            self.pause_votes.clear()
+            self.resume_votes.clear()
+            self.skip_votes.clear()
+            self.previous_votes.clear()
+            self.shuffle_votes.clear()
+            self.stop_votes.clear()
+
+            if self.channel and self.channel.members and any(not member.bot for member in self.channel.members):
+                self._cancel_inactive_cleanup_timer()
+
+            requester = plan.track.requester
+            if requester is not None and not getattr(requester, "bot", False):
+                self._bot.loop.create_task(MongoDBHandler.update_user(requester.id, {
+                    "$push": {"history": {"$each": [plan.track.track_id], "$slice": -25}}
+                }))
+
+            await self.invoke_controller()
+            await self.update_voice_status()
+
+            if self.is_ipc_connected:
+                try:
+                    queued_ids = [track.track_id for track in plan.accepted]
+                    if plan.resume is not None:
+                        queued_ids.append(plan.resume.track_id)
+                    await self.send_ws(
+                        {"op": "addTrack", "tracks": queued_ids, "position": 1},
+                        requester,
+                    )
+                    await self.send_ws({
+                        "op": "trackUpdate",
+                        "currentQueuePosition": self.queue._position,
+                        "trackId": plan.track.track_id,
+                        "isPaused": self._paused,
+                    })
+                except Exception as exc:
+                    self._logger.error(
+                        f"Player in {self.guild.name}({self.guild.id}) failed to publish a hijack update.",
+                        exc_info=exc,
+                    )
+
+            self._logger.debug(
+                f"Player in {self.guild.name}({self.guild.id}) hijacked playback with {plan.track.title}."
+            )
+            return plan.accepted, plan.resume
+        finally:
+            self._suppress_track_end = False
     
     async def remove_track(self, index: int, index2: int = None, remove_target: Member = None, requester: Member = None) -> Dict[int, Track]:
         """Removes one or more tracks from the queue."""

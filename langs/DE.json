@@ -46,7 +46,10 @@
             "nowplayingLink": "Auf {0} anhören",
             "playlistLoad": " 🎶 Die Wiedergabeliste **{0}** mit `{1}` Songs wurde zur Warteschlange hinzugefügt.",
             "trackLoad": "**[{0}](<{1}>)** von **{2}** (`{3}`) wurde zum Abspielen hinzugefügt.\n",
-            "trackLoadPos": "**[{0}](<{1}>)** von **{2}** (`{3}`) wurde in der Warteschlange zu Position **{4}** hinzugefügt.\n"
+            "trackLoadPos": "**[{0}](<{1}>)** von **{2}** (`{3}`) wurde in der Warteschlange zu Position **{4}** hinzugefügt.\n",
+            "hijackTrack": "🏴‍☠️ **[{0}](<{1}>)** von **{2}** (`{3}`) wird jetzt abgespielt.",
+            "hijackPlaylist": "🏴‍☠️ Playlist **{0}** (`{1}` Titel) hat die Wiedergabe übernommen.",
+            "hijackResume": "\n**[{0}](<{1}>)** wird danach an der unterbrochenen Stelle fortgesetzt."
         },
         "controls": {
             "pause": {

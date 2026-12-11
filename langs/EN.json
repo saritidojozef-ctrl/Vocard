@@ -47,7 +47,10 @@
             "nowplayingLink": "Listen on {0}",
             "playlistLoad": " 🎶 Added the playlist **{0}** with `{1}` songs to the queue.",
             "trackLoad": "Added **[{0}](<{1}>)** by **{2}** (`{3}`) to begin playing.\n",
-            "trackLoadPos": "Added **[{0}](<{1}>)** by **{2}** (`{3}`) to the queue at position **{4}**\n"
+            "trackLoadPos": "Added **[{0}](<{1}>)** by **{2}** (`{3}`) to the queue at position **{4}**\n",
+            "hijackTrack": "🏴‍☠️ Now playing **[{0}](<{1}>)** by **{2}** (`{3}`).",
+            "hijackPlaylist": "🏴‍☠️ Hijacked with playlist **{0}** (`{1}` tracks).",
+            "hijackResume": "\n**[{0}](<{1}>)** will resume where it left off."
         },
         "controls": {
             "pause": {

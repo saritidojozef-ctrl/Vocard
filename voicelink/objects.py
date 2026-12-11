@@ -99,6 +99,44 @@ class Track:
         
         return False
 
+    def copy(self) -> "Track":
+        """Return a new track that can be queued without mutating this one.
+
+        Playback position and a custom end time are copied. The encoded
+        track id is reused, so Lavalink still receives the same audio.
+        """
+        clone = Track(
+            track_id=self._track_id,
+            info=dict(self.info) if self.info else {},
+            requester=self.requester,
+            search_type=self._search_type,
+        )
+        clone.position = self.position
+        clone.end_time = self.end_time
+        return clone
+
+    def resume_at(self, position_ms: float) -> Optional[int]:
+        """Milliseconds at which to resume after this track is interrupted.
+
+        Live streams and other non-seekable tracks restart from the beginning.
+        Returns None when ``position_ms`` is already at the end (or at a custom
+        end time), so there is nothing left to play.
+        """
+        if self.is_stream or not self.is_seekable:
+            return 0
+
+        try:
+            position = int(position_ms)
+        except (TypeError, ValueError):
+            position = 0
+        if position < 0:
+            position = 0
+
+        limit = self.end_time if self.end_time else self.length
+        if limit and position >= int(limit):
+            return None
+        return position
+
     def __str__(self) -> str:
         """String representation of the track."""
         return self.title

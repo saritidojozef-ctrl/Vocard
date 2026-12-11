@@ -47,7 +47,10 @@
             "nowplayingLink": "Nghe trên {0}",
             "playlistLoad": " 🎶 Đã thêm playlist **{0}** với `{1}` bài hát vào hàng đợi.",
             "trackLoad": "Đã thêm **[{0}](<{1}>)** bởi **{2}** (`{3}`) để bắt đầu phát.\n",
-            "trackLoadPos": "Đã thêm **[{0}](<{1}>)** bởi **{2}** (`{3}`) vào hàng đợi ở vị trí **{4}**\n"
+            "trackLoadPos": "Đã thêm **[{0}](<{1}>)** bởi **{2}** (`{3}`) vào hàng đợi ở vị trí **{4}**\n",
+            "hijackTrack": "🏴‍☠️ Đang phát **[{0}](<{1}>)** của **{2}** (`{3}`).",
+            "hijackPlaylist": "🏴‍☠️ Đã chen playlist **{0}** (`{1}` bài).",
+            "hijackResume": "\n**[{0}](<{1}>)** sẽ tiếp tục từ chỗ bị ngắt."
         },
         "controls": {
             "pause": {
