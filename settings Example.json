@@ -177,6 +177,7 @@
         "connect": ["join"],
         "leave": ["stop", "bye"],
         "play": ["p"],
+        "hijack": ["hj"],
         "view": ["v"]
     }
 }
