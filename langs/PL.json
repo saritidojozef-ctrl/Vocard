@@ -47,7 +47,10 @@
             "nowplayingLink": "Słuchaj na: {0}",
             "playlistLoad": " 🎶 Dodano playlistę **{0}** z `{1}` pozycjami do kolejki.",
             "trackLoad": "Rozpoczęto odtwarzanie **[{0}](<{1}>)** autorstwa **{2}** (`{3}`).\n",
-            "trackLoadPos": "Dodano **[{0}](<{1}>)** autorstwa **{2}** (`{3}`) do kolejki na pozycji **{4}**\n"
+            "trackLoadPos": "Dodano **[{0}](<{1}>)** autorstwa **{2}** (`{3}`) do kolejki na pozycji **{4}**\n",
+            "hijackTrack": "🏴‍☠️ Teraz gra **[{0}](<{1}>)** — **{2}** (`{3}`).",
+            "hijackPlaylist": "🏴‍☠️ Playlistę **{0}** (`{1}` utworów) wstawiono na teraz.",
+            "hijackResume": "\n**[{0}](<{1}>)** zostanie wznowiony od miejsca przerwania."
         },
         "controls": {
             "pause": {

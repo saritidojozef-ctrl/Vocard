@@ -21,6 +21,8 @@
     "Adds a song with the given url or query on the top of the queue.": "Agrega una canción con la URL o consulta al principio de la cola.",
     "forceplay": "forzar_reproducir",
     "Enforce playback using the given URL or query.": "Fuerza la reproducción usando la URL o consulta especificada.",
+    "hijack": "interrumpir",
+    "Interrupt the current song and play this now. The interrupted song resumes afterwards.": "Interrumpe la canción actual y reproduce esto ahora. La canción interrumpida continúa después.",
     "pause": "pausar",
     "Pause the music.": "Pausar la música.",
     "resume": "reanudar",

@@ -21,6 +21,8 @@
     "Adds a song with the given url or query on the top of the queue.": "將指定的 URL 或查詢加入排隊的頂部。",
     "forceplay": "強制播放",
     "Enforce playback using the given URL or query.": "使用指定的 URL 或查詢強制播放。",
+    "hijack": "插播",
+    "Interrupt the current song and play this now. The interrupted song resumes afterwards.": "打斷目前歌曲並立即播放。被打斷的歌曲會從中斷的位置繼續。",
     "pause": "暫停",
     "Pause the music.": "暫停音樂。",
     "resume": "繼續",
